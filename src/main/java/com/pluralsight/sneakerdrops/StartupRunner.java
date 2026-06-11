@@ -6,6 +6,7 @@ import com.pluralsight.sneakerdrops.models.Brand;
 import com.pluralsight.sneakerdrops.models.Sneaker;
 import com.pluralsight.sneakerdrops.service.DropService;
 import com.pluralsight.sneakerdrops.service.InventoryService;
+import com.pluralsight.sneakerdrops.service.SneakerService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
@@ -15,30 +16,16 @@ import java.util.Scanner;
 @Component
 public class StartupRunner implements CommandLineRunner {
 
-    private final BrandRepository brandRepository;
-    private final SneakerRepository sneakerRepository;
-
-    private final DropService dropService;
-    private final InventoryService inventoryService;
+    private final SneakerService sneakerService;
 
     @Autowired
-    public StartupRunner(BrandRepository brandRepository, SneakerRepository sneakerRepository, DropService dropService, InventoryService inventoryService) {
-        this.brandRepository = brandRepository;
-        this.sneakerRepository = sneakerRepository;
-        this.dropService = dropService;
-        this.inventoryService = inventoryService;
+    public StartupRunner(SneakerService sneakerService) {
+        this.sneakerService = sneakerService;
     }
 
     @Override
     public void run(String... args) throws Exception {
-        seedData();
-
-        System.out.println(dropService.getStatus());
-        System.out.println(inventoryService.getModule());
-
-        for (Brand brand : brandRepository.findAll()) {
-            System.out.println(brand.getId() + " - " + brand.getName());
-        }
+        sneakerService.seedIfEmpty();
 
         Scanner scanner = new Scanner(System.in);
         boolean running = true;
@@ -77,8 +64,8 @@ public class StartupRunner implements CommandLineRunner {
 
 
     private void listSneakers() {
-        System.out.println("You have " + sneakerRepository.count() + " sneakers:");
-        for (Sneaker sneaker : sneakerRepository.findAll()) {
+        System.out.println("You have " + sneakerService.count() + " sneakers:");
+        for (Sneaker sneaker : sneakerService.allSneakers()) {
             System.out.printf("%d - %s ($%.2f %d) %s%n", sneaker.getId(), sneaker.getModel(), sneaker.getPrice(), sneaker.getReleaseYear(), sneaker.getBrand().getName());
         }
     }
@@ -88,7 +75,7 @@ public class StartupRunner implements CommandLineRunner {
         System.out.print("Model: ");
         String model = scanner.nextLine();
 
-        for (Sneaker sneaker : sneakerRepository.findByModelContaining(model)) {
+        for (Sneaker sneaker : sneakerService.byModel(model)) {
             System.out.println(sneaker.getModel());
         }
     }
@@ -97,7 +84,7 @@ public class StartupRunner implements CommandLineRunner {
         System.out.print("Price: ");
         double price = scanner.nextDouble();
 
-        for (Sneaker sneaker : sneakerRepository.findByPriceLessThan(price)) {
+        for (Sneaker sneaker : sneakerService.byMaxPrice(price)) {
             System.out.printf("%s ($%.2f)%n", sneaker.getModel(), sneaker.getPrice());
         }
     }
@@ -106,7 +93,7 @@ public class StartupRunner implements CommandLineRunner {
         System.out.print("Year: ");
         int year = scanner.nextInt();
 
-        for (Sneaker sneaker : sneakerRepository.findByReleaseYear(year)) {
+        for (Sneaker sneaker : sneakerService.byYear(year)) {
             System.out.println(sneaker.getModel() + "(" + sneaker.getReleaseYear() + ")");
         }
     }
@@ -119,7 +106,7 @@ public class StartupRunner implements CommandLineRunner {
         int year = scanner.nextInt();
         scanner.nextLine();
 
-        for (Sneaker sneaker : sneakerRepository.search(price, year)) {
+        for (Sneaker sneaker : sneakerService.search(price, year)) {
             System.out.printf("%s ($%.2f %d)%n", sneaker.getModel(), sneaker.getPrice(), sneaker.getReleaseYear());
         }
 
@@ -129,18 +116,12 @@ public class StartupRunner implements CommandLineRunner {
         System.out.print("Sneaker id: ");
         long id = scanner.nextLong();
 
-        Sneaker sneaker = sneakerRepository.findById(id).orElse(null);
+        Sneaker sneaker = sneakerService.byId(id);
 
         if (sneaker == null) {
             System.out.println("No sneaker with that id.");
         } else {
             System.out.printf("%d - %s ($%.2f)", sneaker.getId(), sneaker.getModel(), sneaker.getPrice());
-        }
-    }
-
-    private void listBrand() {
-        for (Brand brand : brandRepository.findAll()) {
-            System.out.println(brand.getId() + " - " + brand.getName());
         }
     }
 
@@ -154,12 +135,12 @@ public class StartupRunner implements CommandLineRunner {
         int year = scanner.nextInt();
 
         System.out.println("Choose a brand: ");
-        listBrand();
+        for (Sneaker brand : sneakerService.allSneakers()) {
+            System.out.println(brand.getId() + " - " + brand.getBrand().getName());
+        }
         long brandId = scanner.nextLong();
 
-        Brand brand = brandRepository.findById(brandId).orElseThrow(() -> new RuntimeException("No game with id " + brandId));
-
-        sneakerRepository.save(new Sneaker(model, price, year, brand));
+        sneakerService.addSneaker(model, year, price, brandId);
         System.out.println("Added Sneaker!");
     }
 
@@ -167,22 +148,17 @@ public class StartupRunner implements CommandLineRunner {
         System.out.print("Sneaker id: ");
         long id = scanner.nextLong();
 
-        Sneaker sneaker = sneakerRepository.findById(id).orElseThrow(() -> new RuntimeException("No game with id " + id));
         System.out.print("New price: ");
-        sneaker.setPrice(scanner.nextDouble());
-        sneakerRepository.save(sneaker);
+        double newPrice = scanner.nextDouble();
+        sneakerService.updatePrice(id, newPrice);
         System.out.println("Updated Price!");
     }
 
     private void deleteSneaker(Scanner scanner) {
         System.out.print("Sneaker id: ");
         long id = scanner.nextLong();
-        if (sneakerRepository.existsById(id)) {
-            sneakerRepository.deleteById(id);
-            System.out.println("Deleted Sneaker!");
-        } else {
-            System.out.println("No sneaker with that id.");
-        }
+        sneakerService.deleteSneaker(id);
+        System.out.println("Deleted Sneaker");
     }
 
     private void searchByBrand(Scanner scanner) {
@@ -190,27 +166,8 @@ public class StartupRunner implements CommandLineRunner {
         System.out.print("Brand: ");
         String brand = scanner.nextLine();
 
-        for (Sneaker sneaker : sneakerRepository.findByBrandNameContainingIgnoreCase(brand)) {
+        for (Sneaker sneaker : sneakerService.byBrand(brand)) {
             System.out.println(sneaker.getModel());
         }
-    }
-
-    private void seedData() {
-        if (sneakerRepository.count() > 0) {
-            return;
-        }
-
-        Brand nike = brandRepository.save(new Brand("Nike"));
-        Brand jordan = brandRepository.save(new Brand("Jordan"));
-        Brand adidas = brandRepository.save(new Brand("Adidas"));
-        Brand newBalance = brandRepository.save(new Brand("New Balance"));
-        Brand puma = brandRepository.save(new Brand("Puma"));
-
-
-        sneakerRepository.save(new Sneaker("Air Force 1'07", 115.00, 1982, nike));
-        sneakerRepository.save(new Sneaker("Air Jordan 13", 150.00, 1997, jordan));
-        sneakerRepository.save(new Sneaker("Samba OG", 100.00, 1950, adidas));
-        sneakerRepository.save(new Sneaker("574 Core", 100.00, 1988, newBalance));
-        sneakerRepository.save(new Sneaker("Suede Classic", 75.00, 1968, puma));
     }
 }
